@@ -23,6 +23,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -154,10 +155,8 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             setPadding(if (landscape) dp(10) else 0, dp(2), if (landscape) dp(10) else 0, 0)
         }
-        if (!landscape) {
-            controls.addView(heading)
-            controls.addView(status)
-        }
+        controls.addView(heading)
+        controls.addView(status)
         val aiPill = TextView(this).apply {
             text = "✦  AI 自动"
             textSize = 12f
@@ -193,7 +192,7 @@ class MainActivity : ComponentActivity() {
 
         val quick = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            orientation = if (landscape) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
         }
         val quickButtons = listOf(
             Triple("⟳", "镜头", {
@@ -215,15 +214,15 @@ class MainActivity : ComponentActivity() {
         )
         quickButtons.forEach { (symbol, label, action) ->
             val item = LinearLayout(this).apply {
-                orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
             }
             val b = makeButton(symbol) { action() }.apply {
-                textSize = 20f
+                textSize = if (landscape) 17f else 20f
                 background = rounded(0xFF202A39.toInt(), 28)
             }
             item.addView(b, if (landscape)
-                LinearLayout.LayoutParams(dp(44), dp(42))
+                LinearLayout.LayoutParams(dp(36), dp(36))
             else LinearLayout.LayoutParams(dp(54), dp(42)))
             val t = TextView(this).apply {
                 text = if (label == "定时" && timerSeconds > 0) "${timerSeconds}s" else label
@@ -231,9 +230,9 @@ class MainActivity : ComponentActivity() {
                 setTextColor(0xFFD8DFEA.toInt())
                 gravity = Gravity.CENTER
             }
-            item.addView(t, LinearLayout.LayoutParams(if (landscape) dp(42) else -1, dp(18)))
+            item.addView(t, LinearLayout.LayoutParams(if (landscape) dp(46) else -1, dp(if (landscape) 14 else 18)))
             quick.addView(item, if (landscape)
-                LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(2), 0, dp(2)) }
+                LinearLayout.LayoutParams(0, dp(52), 1f)
             else LinearLayout.LayoutParams(0, dp(62), 1f))
         }
         controls.addView(quick)
@@ -265,8 +264,10 @@ class MainActivity : ComponentActivity() {
             progress = 10
             setOnSeekBarChangeListener(simpleSeek { value ->
                 val index = (exposureMin + (exposureMax - exposureMin) * value / 20f).roundToInt()
+                currentAutoEv = index
+                autoExposureHoldUntil = SystemClock.elapsedRealtime() + 8_000L
                 camera?.cameraControl?.setExposureCompensationIndex(index)
-                exposureValue.text = "曝光 ${if (index > 0) "+" else ""}$index"
+                exposureValue.text = "曝光 ${if (index > 0) "+" else ""}$index · 暂停自动微调"
             })
         }
         exposureRow.addView(exposureSeek, LinearLayout.LayoutParams(0, dp(38), 1f))
@@ -297,7 +298,12 @@ class MainActivity : ComponentActivity() {
         })
         if (landscape) {
             root.addView(previewFrame, LinearLayout.LayoutParams(0, -1, 1f))
-            root.addView(controls, LinearLayout.LayoutParams(dp(196), -1))
+            val controlScroll = ScrollView(this).apply {
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+                addView(controls, ScrollView.LayoutParams(-1, -2))
+            }
+            root.addView(controlScroll, LinearLayout.LayoutParams(dp(196), -1))
         } else {
             root.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
             root.addView(controls, LinearLayout.LayoutParams(-1, -2))
@@ -402,9 +408,12 @@ class MainActivity : ComponentActivity() {
                     currentZoomMin = zoom.minZoomRatio
                     currentZoomMax = zoom.maxZoomRatio.coerceAtMost(10f)
                 }
-                val range = camera!!.cameraInfo.exposureState.exposureCompensationRange
+                val exposureState = camera!!.cameraInfo.exposureState
+                val range = exposureState.exposureCompensationRange
                 exposureMin = range.lower
                 exposureMax = range.upper
+                currentAutoEv = exposureState.exposureCompensationIndex
+                autoExposureHoldUntil = 0L
                 flashEnabled = flashEnabled && camera!!.cameraInfo.hasFlashUnit()
                 status.text = if (lensFacing == CameraSelector.LENS_FACING_BACK)
                     "后置镜头 · 自动曝光/对焦/白平衡"
