@@ -7,6 +7,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.content.res.Configuration
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -47,6 +52,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var zoomValue: TextView
     private lateinit var exposureValue: TextView
     private lateinit var proPanel: LinearLayout
+    private lateinit var levelHint: TextView
+    private lateinit var telemetry: TextView
+    private lateinit var sensorManager: SensorManager
+    private var rotationSensor: Sensor? = null
     private var imageCapture: ImageCapture? = null
     private var camera: Camera? = null
     private var lensFacing = CameraSelector.LENS_FACING_BACK
@@ -70,6 +79,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
+        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         buildInterface()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED) startCamera()
@@ -77,8 +88,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildInterface() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             setBackgroundColor(0xFF080D18.toInt())
             setPadding(14, 8, 14, 12)
         }
@@ -108,8 +120,14 @@ class MainActivity : ComponentActivity() {
                 true
             }
         }
-        root.addView(heading)
-        root.addView(status)
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        if (!landscape) {
+            controls.addView(heading)
+            controls.addView(status)
+        }
         val aiPill = TextView(this).apply {
             text = "✦  AI 自动模式 · 正在分析画面"
             textSize = 13f
@@ -118,8 +136,31 @@ class MainActivity : ComponentActivity() {
             setPadding(12, 10, 12, 10)
             background = rounded(0xFF132B32.toInt(), 18)
         }
-        root.addView(aiPill, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 8, 0, 10) })
-        root.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        controls.addView(aiPill, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 6, 0, 6) })
+        levelHint = TextView(this).apply {
+            text = "水平仪：正在校准"
+            textSize = 12f
+            setTextColor(0xFF9FB0C8.toInt())
+            gravity = Gravity.CENTER
+            setPadding(8, 6, 8, 6)
+        }
+        controls.addView(levelHint)
+        telemetry = TextView(this).apply {
+            text = "AE 自动曝光 · AF 自动对焦 · AWB 自动白平衡\nISO / 快门：等待相机数据"
+            textSize = 11f
+            setTextColor(0xFFD8E2F2.toInt())
+            gravity = Gravity.CENTER
+            setPadding(8, 8, 8, 8)
+            background = rounded(0xFF151E2D.toInt(), 14)
+        }
+        controls.addView(telemetry, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 4, 0, 8) })
+        if (landscape) {
+            root.addView(previewFrame, LinearLayout.LayoutParams(0, -1, 1f))
+            root.addView(controls, LinearLayout.LayoutParams(230, -1))
+        } else {
+            root.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(controls)
+        }
 
         val quick = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -143,12 +184,12 @@ class MainActivity : ComponentActivity() {
             timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
             (it as Button).text = "定时:${if (timerSeconds == 0) "关" else "${timerSeconds}s"}"
         }, weighted())
-        root.addView(quick)
+        controls.addView(quick)
 
         val proToggle = makeButton("专业参数  ⚙") {
             proPanel.visibility = if (proPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        root.addView(proToggle, LinearLayout.LayoutParams(-1, 44).apply { setMargins(0, 8, 0, 4) })
+        controls.addView(proToggle, LinearLayout.LayoutParams(-1, 44).apply { setMargins(0, 8, 0, 4) })
         proPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(0xFF151E2D.toInt(), 18)
@@ -185,11 +226,11 @@ class MainActivity : ComponentActivity() {
         }
         exposureRow.addView(exposureSeek, LinearLayout.LayoutParams(0, 42, 1f))
         proPanel.addView(exposureRow)
-        root.addView(proPanel)
+        controls.addView(proPanel)
 
         val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER }
         bottom.addView(makeButton("●   拍  照") { takePhoto() }, LinearLayout.LayoutParams(-1, 62))
-        root.addView(bottom)
+        controls.addView(bottom)
         setContentView(root)
     }
 
@@ -259,8 +300,9 @@ class MainActivity : ComponentActivity() {
                 exposureMax = range.upper
                 flashEnabled = flashEnabled && camera!!.cameraInfo.hasFlashUnit()
                 status.text = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-                    "后置镜头 · 点按对焦 · AI 场景识别准备就绪"
-                else "前置镜头 · 点按对焦 · AI 场景识别运行中"
+                    "后置镜头 · 自动曝光/对焦/白平衡"
+                else "前置镜头 · 自动曝光/对焦/白平衡"
+                telemetry.text = "AE：自动测光\nAF：连续自动对焦 · AWB：自动白平衡\nISO / 快门：CameraX 当前未开放可靠实时读取"
             } catch (e: Exception) {
                 status.text = "相机启动失败：${e.localizedMessage ?: "未知错误"}"
             }
@@ -329,6 +371,36 @@ class MainActivity : ComponentActivity() {
                     Toast.makeText(this@MainActivity, "拍照失败：${exception.message}", Toast.LENGTH_LONG).show()
                 }
             })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        rotationSensor?.let { sensorManager.registerListener(levelListener, it, SensorManager.SENSOR_DELAY_UI) }
+    }
+
+    override fun onPause() {
+        sensorManager.unregisterListener(levelListener)
+        super.onPause()
+    }
+
+    private val levelListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val matrix = FloatArray(9)
+            SensorManager.getRotationMatrixFromVector(matrix, event.values)
+            val orientation = FloatArray(3)
+            SensorManager.getOrientation(matrix, orientation)
+            val angle = Math.toDegrees(orientation[2].toDouble()).toFloat()
+            val normalized = ((angle + 180f) % 360f) - 180f
+            if (::levelHint.isInitialized) {
+                levelHint.text = when {
+                    kotlin.math.abs(normalized) <= 1.5f -> "水平仪：已对齐 ✓"
+                    normalized > 0 -> "水平仪：向左微调 " + "%.1f".format(kotlin.math.abs(normalized)) + "°"
+                    else -> "水平仪：向右微调 " + "%.1f".format(kotlin.math.abs(normalized)) + "°"
+                }
+                levelHint.setTextColor(if (kotlin.math.abs(normalized) <= 1.5f) 0xFF65DDBB.toInt() else 0xFFFFC66D.toInt())
+            }
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 
     override fun onDestroy() {
