@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
         }, weighted())
         quick.addView(makeButton("定时:关") {
             timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
-            (it as Button).text = "定时:\${if (timerSeconds == 0) "关" else "\${timerSeconds}s"}"
+            (it as Button).text = "定时:${if (timerSeconds == 0) "关" else "${timerSeconds}s"}"
         }, weighted())
         root.addView(quick)
 
@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
             setOnSeekBarChangeListener(simpleSeek { value ->
                 val ratio = currentZoomMin + (currentZoomMax - currentZoomMin) * value / 100f
                 camera?.cameraControl?.setZoomRatio(ratio)
-                zoomValue.text = "变焦 \${"%.1f".format(ratio)}x"
+                zoomValue.text = "变焦 ${"%.1f".format(ratio)}x"
             })
         }
         zoomRow.addView(zoomSeek, LinearLayout.LayoutParams(0, 42, 1f))
@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
             setOnSeekBarChangeListener(simpleSeek { value ->
                 val index = (exposureMin + (exposureMax - exposureMin) * value / 20f).roundToInt()
                 camera?.cameraControl?.setExposureCompensationIndex(index)
-                exposureValue.text = "曝光 \${if (index > 0) "+" else ""}$index"
+                exposureValue.text = "曝光 ${if (index > 0) "+" else ""}$index"
             })
         }
         exposureRow.addView(exposureSeek, LinearLayout.LayoutParams(0, 42, 1f))
@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
                     "后置镜头 · 点按对焦 · AI 场景识别准备就绪"
                 else "前置镜头 · 点按对焦 · AI 场景识别运行中"
             } catch (e: Exception) {
-                status.text = "相机启动失败：\${e.localizedMessage ?: "未知错误"}"
+                status.text = "相机启动失败：${e.localizedMessage ?: "未知错误"}"
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
                 val best = labels.maxByOrNull { it.confidence }
                 if (best != null && best.confidence >= 0.55f) {
                     runOnUiThread {
-                        status.text = "识别场景：\${best.text} · \${(best.confidence * 100).roundToInt()}%"
+                        status.text = "识别场景：${best.text} · ${(best.confidence * 100).roundToInt()}%"
                     }
                 }
             }
@@ -272,13 +272,13 @@ class MainActivity : ComponentActivity() {
         }
         if (timerSeconds > 0) {
             val seconds = timerSeconds
-            status.text = "\${seconds} 秒后拍摄…"
+            status.text = "${seconds} 秒后拍摄…"
             handler.postDelayed({ savePhoto(capture) }, seconds * 1000L)
         } else savePhoto(capture)
     }
 
     private fun savePhoto(capture: ImageCapture) {
-        val name = "AICamera_\${System.currentTimeMillis()}"
+        val name = "AICamera_${System.currentTimeMillis()}"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.jpg")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
@@ -293,7 +293,7 @@ class MainActivity : ComponentActivity() {
                     Toast.makeText(this@MainActivity, "照片已保存到相册", Toast.LENGTH_SHORT).show()
                 }
                 override fun onError(exception: ImageCaptureException) {
-                    Toast.makeText(this@MainActivity, "拍照失败：\${exception.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "拍照失败：${exception.message}", Toast.LENGTH_LONG).show()
                 }
             })
     }
