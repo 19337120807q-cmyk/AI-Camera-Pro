@@ -477,17 +477,17 @@ class MainActivity : ComponentActivity() {
                 latestCenterLuma = if (centerCount > 0) (centerSum / centerCount).toInt() else mean
                 latestHighlightClip = clipped * 100 / count
                 var cumulative = 0
-                var p10 = 0
+                var p10 = -1
                 var p90 = 255
                 for (bin in histogram.indices) {
                     cumulative += histogram[bin]
-                    if (cumulative >= (count * 10 / 100).coerceAtLeast(1) && p10 == 0) p10 = bin * 16
+                    if (cumulative >= (count * 10 / 100).coerceAtLeast(1) && p10 < 0) p10 = bin * 16
                     if (cumulative >= (count * 90 / 100).coerceAtLeast(1)) {
                         p90 = bin * 16 + 15
                         break
                     }
                 }
-                latestP10 = p10
+                latestP10 = p10.coerceAtLeast(0)
                 latestP90 = p90
                 val now = SystemClock.elapsedRealtime()
                 if (now >= autoExposureHoldUntil && now - lastAutoExposureUpdate > 1400L &&
