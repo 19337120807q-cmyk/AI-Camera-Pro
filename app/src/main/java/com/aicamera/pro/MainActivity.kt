@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
             .build())
     }
     @Volatile private var detectedFaceCount = 0
+    @Volatile private var faceGuideText = ""
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -492,9 +493,28 @@ class MainActivity : ComponentActivity() {
         }
         faceTask.addOnSuccessListener { faces ->
             detectedFaceCount = faces.size
+            val largest = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+            faceGuideText = if (largest == null) {
+                ""
+            } else {
+                val box = largest.boundingBox
+                val centerX = (box.centerX().toFloat() / proxy.width).coerceIn(0f, 1f)
+                val centerY = (box.centerY().toFloat() / proxy.height).coerceIn(0f, 1f)
+                val horizontal = when {
+                    centerX < 0.38f -> "主体偏左"
+                    centerX > 0.62f -> "主体偏右"
+                    else -> "主体居中"
+                }
+                val vertical = when {
+                    centerY < 0.32f -> "上方留白较少"
+                    centerY > 0.72f -> "主体偏低"
+                    else -> "垂直位置合适"
+                }
+                "$horizontal · $vertical"
+            }
             if (faces.isNotEmpty()) {
                 runOnUiThread {
-                    status.text = "人像优先 · 检测到 ${faces.size} 张人脸"
+                    status.text = "人像优先 · ${faces.size} 张人脸 · $faceGuideText"
                 }
             }
         }
