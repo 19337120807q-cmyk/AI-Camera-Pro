@@ -302,7 +302,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         analysisExecutor.shutdown()
-        if (::labeler.isInitialized) labeler.close()
+        labeler.close()
     }
 
     private class GridOverlay(context: android.content.Context) : View(context) {
