@@ -384,7 +384,8 @@ class MainActivity : ComponentActivity() {
                                         val seconds = ns / 1_000_000_000.0
                                         if (seconds > 0) "1/${(1.0 / seconds).roundToInt().coerceAtLeast(1)}s" else "—"
                                     } ?: "—"
-                                    telemetry.text = "AI 曝光补偿：${if (currentAutoEv > 0) "+" else ""}$currentAutoEv EV · 亮度 ${if (latestMeanLuma >= 0) latestMeanLuma else "分析中"} · 中心 ${latestCenterLuma} · 高光溢出 ${latestHighlightClip}%\nISO ${iso ?: "—"} · 快门 $shutter\nAE ${ae ?: "—"} · AF ${af ?: "—"} · AWB ${awb ?: "—"}"
+                                    val exposureMode = if (SystemClock.elapsedRealtime() < autoExposureHoldUntil) "手动微调" else "自动反馈"
+                                    telemetry.text = "$exposureMode · EV ${if (currentAutoEv > 0) "+" else ""}$currentAutoEv\n亮度均值 $latestMeanLuma · 中心 $latestCenterLuma · P10/P90 $latestP10/$latestP90 · 高光 $latestHighlightClip%\nISO ${iso ?: "—"} · 快门 $shutter · AE ${ae ?: "—"} / AF ${af ?: "—"} / AWB ${awb ?: "—"}"
                                 }
                             }
                         }
