@@ -82,6 +82,9 @@ class MainActivity : ComponentActivity() {
     private var latestMeanLuma = -1
     private var latestCenterLuma = -1
     private var latestHighlightClip = 0
+    private var latestP10 = -1
+    private var latestP90 = -1
+    private var autoExposureHoldUntil = 0L
     private var lastTelemetryUpdate = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -441,8 +444,10 @@ class MainActivity : ComponentActivity() {
             val height = proxy.height
             var sum = 0L
             var centerSum = 0L
+            var centerCount = 0
             var clipped = 0
             var count = 0
+            val histogram = IntArray(16)
             val stepX = (width / 48).coerceAtLeast(1)
             val stepY = (height / 48).coerceAtLeast(1)
             var y = 0
@@ -453,8 +458,12 @@ class MainActivity : ComponentActivity() {
                     if (index < buffer.limit()) {
                         val pixel = buffer.get(index).toInt() and 0xFF
                         sum += pixel
-                        if (x in (width / 4)..(width * 3 / 4) && y in (height / 4)..(height * 3 / 4)) centerSum += pixel
+                        if (x in (width / 4)..(width * 3 / 4) && y in (height / 4)..(height * 3 / 4)) {
+                            centerSum += pixel
+                            centerCount++
+                        }
                         if (pixel >= 248) clipped++
+                        histogram[(pixel / 16).coerceIn(0, 15)]++
                         count++
                     }
                     x += stepX
@@ -464,15 +473,29 @@ class MainActivity : ComponentActivity() {
             if (count > 0) {
                 val mean = (sum / count).toInt()
                 latestMeanLuma = mean
-                latestCenterLuma = (centerSum / (count.coerceAtLeast(1) / 4).coerceAtLeast(1)).toInt()
+                latestCenterLuma = if (centerCount > 0) (centerSum / centerCount).toInt() else mean
                 latestHighlightClip = clipped * 100 / count
+                var cumulative = 0
+                var p10 = 0
+                var p90 = 255
+                for (bin in histogram.indices) {
+                    cumulative += histogram[bin]
+                    if (cumulative >= (count * 10 / 100).coerceAtLeast(1) && p10 == 0) p10 = bin * 16
+                    if (cumulative >= (count * 90 / 100).coerceAtLeast(1)) {
+                        p90 = bin * 16 + 15
+                        break
+                    }
+                }
+                latestP10 = p10
+                latestP90 = p90
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastAutoExposureUpdate > 1200L && camera != null && exposureMax > exposureMin) {
+                if (now >= autoExposureHoldUntil && now - lastAutoExposureUpdate > 1400L &&
+                    camera != null && exposureMax > exposureMin) {
                     val subjectLuma = if (detectedFaceCount > 0) latestCenterLuma else mean
                     val next = when {
-                        latestHighlightClip > 8 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
-                        subjectLuma < if (detectedFaceCount > 0) 105 else 76 -> (currentAutoEv + 1).coerceAtMost(exposureMax)
-                        subjectLuma > 178 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
+                        latestHighlightClip >= 5 || p90 >= 246 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
+                        subjectLuma < if (detectedFaceCount > 0) 92 else 88 -> (currentAutoEv + 1).coerceAtMost(exposureMax)
+                        subjectLuma > if (detectedFaceCount > 0) 172 else 166 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
                         else -> currentAutoEv
                     }
                     if (next != currentAutoEv) {
