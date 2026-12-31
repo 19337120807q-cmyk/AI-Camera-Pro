@@ -304,7 +304,7 @@ class MainActivity : ComponentActivity() {
             val controlScroll = ScrollView(this).apply {
                 isFillViewport = true
                 isVerticalScrollBarEnabled = false
-                addView(controls, ScrollView.LayoutParams(-1, -2))
+                addView(controls, FrameLayout.LayoutParams(-1, -2))
             }
             root.addView(controlScroll, LinearLayout.LayoutParams(dp(196), -1))
         } else {
