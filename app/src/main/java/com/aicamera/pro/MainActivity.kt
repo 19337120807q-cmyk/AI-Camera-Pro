@@ -17,6 +17,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
@@ -521,10 +522,18 @@ class MainActivity : ComponentActivity() {
 
     private val levelListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-            val matrix = FloatArray(9)
-            SensorManager.getRotationMatrixFromVector(matrix, event.values)
+            val deviceMatrix = FloatArray(9)
+            SensorManager.getRotationMatrixFromVector(deviceMatrix, event.values)
+            val displayMatrix = FloatArray(9)
+            val axes = when (display?.rotation ?: Surface.ROTATION_0) {
+                Surface.ROTATION_90 -> Pair(SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X)
+                Surface.ROTATION_180 -> Pair(SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y)
+                Surface.ROTATION_270 -> Pair(SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X)
+                else -> Pair(SensorManager.AXIS_X, SensorManager.AXIS_Y)
+            }
+            SensorManager.remapCoordinateSystem(deviceMatrix, axes.first, axes.second, displayMatrix)
             val orientation = FloatArray(3)
-            SensorManager.getOrientation(matrix, orientation)
+            SensorManager.getOrientation(displayMatrix, orientation)
             val angle = Math.toDegrees(orientation[2].toDouble()).toFloat()
             val normalized = ((angle + 180f) % 360f) - 180f
             if (::levelHint.isInitialized) {
