@@ -45,6 +45,10 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetector
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -79,6 +83,14 @@ class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
+    private val faceDetector: FaceDetector by lazy {
+        FaceDetection.getClient(FaceDetectorOptions.Builder()
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+            .build())
+    }
+    @Volatile private var detectedFaceCount = 0
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -438,7 +450,7 @@ class MainActivity : ComponentActivity() {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastAutoExposureUpdate > 1200L && camera != null && exposureMax > exposureMin) {
                     val next = when {
-                        mean < 72 -> (currentAutoEv + 1).coerceAtMost(exposureMax)
+                        mean < if (detectedFaceCount > 0) 108 else 72 -> (currentAutoEv + 1).coerceAtMost(exposureMax)
                         mean > 182 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
                         else -> currentAutoEv
                     }
@@ -453,19 +465,31 @@ class MainActivity : ComponentActivity() {
             // Some camera implementations expose non-standard image plane layouts.
         }
         val input = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
-        labeler.process(input)
-            .addOnSuccessListener { labels ->
-                val best = labels.maxByOrNull { it.confidence }
-                if (best != null && best.confidence >= 0.55f) {
-                    runOnUiThread {
-                        status.text = "识别场景：${best.text} · ${(best.confidence * 100).roundToInt()}%"
+        val labelTask = labeler.process(input)
+        val faceTask = faceDetector.process(input)
+        labelTask.addOnSuccessListener { labels ->
+            val best = labels.maxByOrNull { it.confidence }
+            if (best != null && best.confidence >= 0.55f) {
+                runOnUiThread {
+                    if (detectedFaceCount > 0) {
+                        status.text = "人像优先 · 检测到 ${detectedFaceCount} 张人脸 · ${best.text}"
+                    } else {
+                        status.text = "画面主体：${best.text} · ${(best.confidence * 100).roundToInt()}%"
                     }
                 }
             }
-            .addOnFailureListener {
-                // Keep the camera preview running if on-device recognition fails.
+        }
+        faceTask.addOnSuccessListener { faces ->
+            detectedFaceCount = faces.size
+            if (faces.isNotEmpty()) {
+                runOnUiThread {
+                    status.text = "人像优先 · 检测到 ${faces.size} 张人脸"
+                }
             }
-            .addOnCompleteListener { proxy.close() }
+        }
+        Tasks.whenAllComplete(labelTask, faceTask).addOnCompleteListener {
+            proxy.close()
+        }
     }
 
     private fun focusAt(x: Float, y: Float) {
@@ -553,6 +577,7 @@ class MainActivity : ComponentActivity() {
         handler.removeCallbacksAndMessages(null)
         analysisExecutor.shutdown()
         labeler.close()
+        faceDetector.close()
     }
 
     private class GridOverlay(context: android.content.Context) : View(context) {
