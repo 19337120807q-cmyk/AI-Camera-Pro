@@ -79,6 +79,8 @@ class MainActivity : ComponentActivity() {
     private var lastAutoExposureUpdate = 0L
     private var currentAutoEv = 0
     private var latestMeanLuma = -1
+    private var latestCenterLuma = -1
+    private var latestHighlightClip = 0
     private var lastTelemetryUpdate = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -372,7 +374,7 @@ class MainActivity : ComponentActivity() {
                                         val seconds = ns / 1_000_000_000.0
                                         if (seconds > 0) "1/${(1.0 / seconds).roundToInt().coerceAtLeast(1)}s" else "—"
                                     } ?: "—"
-                                    telemetry.text = "AI 曝光补偿：${if (currentAutoEv > 0) "+" else ""}$currentAutoEv EV · 亮度 ${if (latestMeanLuma >= 0) latestMeanLuma else "分析中"}\nISO ${iso ?: "—"} · 快门 $shutter\nAE ${ae ?: "—"} · AF ${af ?: "—"} · AWB ${awb ?: "—"}"
+                                    telemetry.text = "AI 曝光补偿：${if (currentAutoEv > 0) "+" else ""}$currentAutoEv EV · 亮度 ${if (latestMeanLuma >= 0) latestMeanLuma else "分析中"} · 中心 ${latestCenterLuma} · 高光溢出 ${latestHighlightClip}%\nISO ${iso ?: "—"} · 快门 $shutter\nAE ${ae ?: "—"} · AF ${af ?: "—"} · AWB ${awb ?: "—"}"
                                 }
                             }
                         }
@@ -428,6 +430,8 @@ class MainActivity : ComponentActivity() {
             val width = proxy.width
             val height = proxy.height
             var sum = 0L
+            var centerSum = 0L
+            var clipped = 0
             var count = 0
             val stepX = (width / 48).coerceAtLeast(1)
             val stepY = (height / 48).coerceAtLeast(1)
@@ -437,7 +441,10 @@ class MainActivity : ComponentActivity() {
                 while (x < width) {
                     val index = y * rowStride + x * pixelStride
                     if (index < buffer.limit()) {
-                        sum += buffer.get(index).toInt() and 0xFF
+                        val pixel = buffer.get(index).toInt() and 0xFF
+                        sum += pixel
+                        if (x in (width / 4)..(width * 3 / 4) && y in (height / 4)..(height * 3 / 4)) centerSum += pixel
+                        if (pixel >= 248) clipped++
                         count++
                     }
                     x += stepX
@@ -447,11 +454,15 @@ class MainActivity : ComponentActivity() {
             if (count > 0) {
                 val mean = (sum / count).toInt()
                 latestMeanLuma = mean
+                latestCenterLuma = (centerSum / (count.coerceAtLeast(1) / 4).coerceAtLeast(1)).toInt()
+                latestHighlightClip = clipped * 100 / count
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastAutoExposureUpdate > 1200L && camera != null && exposureMax > exposureMin) {
+                    val subjectLuma = if (detectedFaceCount > 0) latestCenterLuma else mean
                     val next = when {
-                        mean < if (detectedFaceCount > 0) 108 else 72 -> (currentAutoEv + 1).coerceAtMost(exposureMax)
-                        mean > 182 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
+                        latestHighlightClip > 8 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
+                        subjectLuma < if (detectedFaceCount > 0) 105 else 76 -> (currentAutoEv + 1).coerceAtMost(exposureMax)
+                        subjectLuma > 178 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
                         else -> currentAutoEv
                     }
                     if (next != currentAutoEv) {
