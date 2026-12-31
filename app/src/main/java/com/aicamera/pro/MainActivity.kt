@@ -88,25 +88,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildInterface() {
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val cfg = resources.configuration
+        val landscape = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+            resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
         val root = LinearLayout(this).apply {
             orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            setBackgroundColor(0xFF080D18.toInt())
-            setPadding(14, 8, 14, 12)
+            setBackgroundColor(0xFF05070D.toInt())
+            setPadding(dp(8), dp(6), dp(8), dp(8))
         }
         val heading = TextView(this).apply {
-            text = "AI CAMERA PRO  ✦"
-            textSize = 21f
-            setTextColor(0xFFF3F6FF.toInt())
+            text = "AI CAMERA PRO"
+            textSize = 18f
+            letterSpacing = 0.12f
+            setTextColor(0xFFF7F8FC.toInt())
             gravity = Gravity.CENTER
-            setPadding(8, 14, 8, 8)
+            setPadding(dp(4), dp(6), dp(4), dp(2))
         }
         status = TextView(this).apply {
-            text = "正在准备相机…"
-            textSize = 12f
-            setTextColor(0xFF9FB0C8.toInt())
+            text = "正在识别画面…"
+            textSize = 11f
+            setTextColor(0xFFB7C1D1.toInt())
             gravity = Gravity.CENTER
-            setPadding(8, 2, 8, 8)
+            setPadding(dp(4), dp(2), dp(4), dp(4))
+            maxLines = 1
         }
         previewView = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -123,97 +127,113 @@ class MainActivity : ComponentActivity() {
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            setPadding(if (landscape) dp(10) else 0, dp(2), if (landscape) dp(10) else 0, 0)
         }
         if (!landscape) {
             controls.addView(heading)
             controls.addView(status)
         }
         val aiPill = TextView(this).apply {
-            text = "✦  AI 自动模式 · 正在分析画面"
-            textSize = 13f
-            setTextColor(0xFF8FE8D1.toInt())
-            gravity = Gravity.CENTER
-            setPadding(12, 10, 12, 10)
-            background = rounded(0xFF132B32.toInt(), 18)
-        }
-        controls.addView(aiPill, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 6, 0, 6) })
-        levelHint = TextView(this).apply {
-            text = "水平仪：正在校准"
+            text = "✦  AI 自动"
             textSize = 12f
-            setTextColor(0xFF9FB0C8.toInt())
+            setTextColor(0xFF9EF0D9.toInt())
             gravity = Gravity.CENTER
-            setPadding(8, 6, 8, 6)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(0xFF102B2A.toInt(), 24)
+        }
+        controls.addView(aiPill, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, dp(4), 0, dp(4))
+        })
+        levelHint = TextView(this).apply {
+            text = "水平仪 · 校准中"
+            textSize = 11f
+            setTextColor(0xFFFFD27A.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            maxLines = 1
         }
         controls.addView(levelHint)
         telemetry = TextView(this).apply {
-            text = "AE 自动曝光 · AF 自动对焦 · AWB 自动白平衡\nISO / 快门：等待相机数据"
-            textSize = 11f
-            setTextColor(0xFFD8E2F2.toInt())
+            text = "AE 自动 · AF 自动 · AWB 自动"
+            textSize = 10f
+            setTextColor(0xFFDCE5F3.toInt())
             gravity = Gravity.CENTER
-            setPadding(8, 8, 8, 8)
-            background = rounded(0xFF151E2D.toInt(), 14)
+            setPadding(dp(6), dp(7), dp(6), dp(7))
+            background = rounded(0xFF151D2A.toInt(), 12)
+            maxLines = 3
         }
-        controls.addView(telemetry, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 4, 0, 8) })
-        if (landscape) {
-            root.addView(previewFrame, LinearLayout.LayoutParams(0, -1, 1f))
-            root.addView(controls, LinearLayout.LayoutParams(230, -1))
-        } else {
-            root.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-            root.addView(controls)
-        }
+        controls.addView(telemetry, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, dp(3), 0, dp(6))
+        })
 
         val quick = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (landscape) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         }
-        quick.addView(makeButton("切换镜头") {
-            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-                CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-            startCamera()
-        }, weighted())
-        quick.addView(makeButton("闪光灯") {
-            flashEnabled = !flashEnabled
-            imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-            Toast.makeText(this, if (flashEnabled) "闪光灯开启" else "闪光灯关闭", Toast.LENGTH_SHORT).show()
-        }, weighted())
-        quick.addView(makeButton("构图线") {
-            gridVisible = !gridVisible
-            previewFrame.getChildAt(1).visibility = if (gridVisible) View.VISIBLE else View.GONE
-        }, weighted())
-        quick.addView(makeButton("定时:关") {
-            timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
-            (it as Button).text = "定时:${if (timerSeconds == 0) "关" else "${timerSeconds}s"}"
-        }, weighted())
+        val quickButtons = listOf(
+            Triple("⟳", "镜头", {
+                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
+                    CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                startCamera()
+            }),
+            Triple("ϟ", "闪光", {
+                flashEnabled = !flashEnabled
+                imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+            }),
+            Triple("▦", "网格", {
+                gridVisible = !gridVisible
+                previewFrame.getChildAt(1).visibility = if (gridVisible) View.VISIBLE else View.GONE
+            }),
+            Triple("◷", "定时", {
+                timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
+            })
+        )
+        quickButtons.forEach { (symbol, label, action) ->
+            val item = LinearLayout(this).apply {
+                orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+            val b = makeButton(symbol) { action() }.apply {
+                textSize = 20f
+                background = rounded(0xFF202A39.toInt(), 28)
+            }
+            item.addView(b, if (landscape)
+                LinearLayout.LayoutParams(dp(44), dp(42))
+            else LinearLayout.LayoutParams(dp(54), dp(42)))
+            val t = TextView(this).apply {
+                text = if (label == "定时" && timerSeconds > 0) "${timerSeconds}s" else label
+                textSize = 9f
+                setTextColor(0xFFD8DFEA.toInt())
+                gravity = Gravity.CENTER
+            }
+            item.addView(t, LinearLayout.LayoutParams(if (landscape) dp(42) else -1, dp(18)))
+            quick.addView(item, if (landscape)
+                LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(2), 0, dp(2)) }
+            else LinearLayout.LayoutParams(0, dp(62), 1f))
+        }
         controls.addView(quick)
 
-        val proToggle = makeButton("专业参数  ⚙") {
-            proPanel.visibility = if (proPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-        controls.addView(proToggle, LinearLayout.LayoutParams(-1, 44).apply { setMargins(0, 8, 0, 4) })
         proPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(0xFF151E2D.toInt(), 18)
-            setPadding(12, 8, 12, 8)
+            background = rounded(0xFF151D2A.toInt(), 14)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             visibility = View.GONE
         }
-
-        val zoomRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         zoomValue = smallLabel("变焦 1.0x")
+        val zoomRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         zoomRow.addView(zoomValue)
         val zoomSeek = SeekBar(this).apply {
             max = 100
-            progress = 0
             setOnSeekBarChangeListener(simpleSeek { value ->
                 val ratio = currentZoomMin + (currentZoomMax - currentZoomMin) * value / 100f
                 camera?.cameraControl?.setZoomRatio(ratio)
                 zoomValue.text = "变焦 ${"%.1f".format(ratio)}x"
             })
         }
-        zoomRow.addView(zoomSeek, LinearLayout.LayoutParams(0, 42, 1f))
+        zoomRow.addView(zoomSeek, LinearLayout.LayoutParams(0, dp(38), 1f))
         proPanel.addView(zoomRow)
-
-        val exposureRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         exposureValue = smallLabel("曝光 0")
+        val exposureRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         exposureRow.addView(exposureValue)
         val exposureSeek = SeekBar(this).apply {
             max = 20
@@ -224,15 +244,43 @@ class MainActivity : ComponentActivity() {
                 exposureValue.text = "曝光 ${if (index > 0) "+" else ""}$index"
             })
         }
-        exposureRow.addView(exposureSeek, LinearLayout.LayoutParams(0, 42, 1f))
+        exposureRow.addView(exposureSeek, LinearLayout.LayoutParams(0, dp(38), 1f))
         proPanel.addView(exposureRow)
+
+        controls.addView(makeButton("⚙  专业参数") {
+            proPanel.visibility = if (proPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }, LinearLayout.LayoutParams(-1, dp(40)).apply { setMargins(0, dp(4), 0, dp(4)) })
         controls.addView(proPanel)
 
-        val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        bottom.addView(makeButton("●   拍  照") { takePhoto() }, LinearLayout.LayoutParams(-1, 62))
-        controls.addView(bottom)
+        val shutter = Button(this).apply {
+            text = "●"
+            textSize = 30f
+            isAllCaps = false
+            setTextColor(0xFFFFFFFF.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFFF7F8FC.toInt())
+                setStroke(dp(5), 0xFF8995A8.toInt())
+            }
+            setOnClickListener { takePhoto() }
+            stateListAnimator = null
+            contentDescription = "拍照"
+        }
+        controls.addView(shutter, LinearLayout.LayoutParams(dp(if (landscape) 68 else 76), dp(if (landscape) 68 else 76)).apply {
+            gravity = Gravity.CENTER
+            setMargins(0, dp(6), 0, dp(2))
+        })
+        if (landscape) {
+            root.addView(previewFrame, LinearLayout.LayoutParams(0, -1, 1f))
+            root.addView(controls, LinearLayout.LayoutParams(dp(196), -1))
+        } else {
+            root.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(controls, LinearLayout.LayoutParams(-1, -2))
+        }
         setContentView(root)
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
     private fun weighted() = LinearLayout.LayoutParams(0, 46, 1f).apply {
         setMargins(2, 4, 2, 4)
