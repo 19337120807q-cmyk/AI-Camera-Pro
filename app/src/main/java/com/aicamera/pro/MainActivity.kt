@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var previewFrame: FrameLayout
     private lateinit var zoomValue: TextView
     private lateinit var exposureValue: TextView
+    private lateinit var proPanel: LinearLayout
     private var imageCapture: ImageCapture? = null
     private var camera: Camera? = null
     private var lensFacing = CameraSelector.LENS_FACING_BACK
@@ -77,20 +79,20 @@ class MainActivity : ComponentActivity() {
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF101114.toInt())
-            setPadding(10, 4, 10, 8)
+            setBackgroundColor(0xFF080D18.toInt())
+            setPadding(14, 8, 14, 12)
         }
         val heading = TextView(this).apply {
-            text = "AI CAMERA PRO"
-            textSize = 19f
-            setTextColor(0xFFFFFFFF.toInt())
+            text = "AI CAMERA PRO  ✦"
+            textSize = 21f
+            setTextColor(0xFFF3F6FF.toInt())
             gravity = Gravity.CENTER
-            setPadding(8, 10, 8, 4)
+            setPadding(8, 14, 8, 8)
         }
         status = TextView(this).apply {
             text = "正在准备相机…"
             textSize = 12f
-            setTextColor(0xFFB8C2CC.toInt())
+            setTextColor(0xFF9FB0C8.toInt())
             gravity = Gravity.CENTER
             setPadding(8, 2, 8, 8)
         }
@@ -108,6 +110,15 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(heading)
         root.addView(status)
+        val aiPill = TextView(this).apply {
+            text = "✦  AI 自动模式 · 正在分析画面"
+            textSize = 13f
+            setTextColor(0xFF8FE8D1.toInt())
+            gravity = Gravity.CENTER
+            setPadding(12, 10, 12, 10)
+            background = rounded(0xFF132B32.toInt(), 18)
+        }
+        root.addView(aiPill, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 8, 0, 10) })
         root.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val quick = LinearLayout(this).apply {
@@ -134,6 +145,17 @@ class MainActivity : ComponentActivity() {
         }, weighted())
         root.addView(quick)
 
+        val proToggle = makeButton("专业参数  ⚙") {
+            proPanel.visibility = if (proPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        root.addView(proToggle, LinearLayout.LayoutParams(-1, 44).apply { setMargins(0, 8, 0, 4) })
+        proPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF151E2D.toInt(), 18)
+            setPadding(12, 8, 12, 8)
+            visibility = View.GONE
+        }
+
         val zoomRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         zoomValue = smallLabel("变焦 1.0x")
         zoomRow.addView(zoomValue)
@@ -147,7 +169,7 @@ class MainActivity : ComponentActivity() {
             })
         }
         zoomRow.addView(zoomSeek, LinearLayout.LayoutParams(0, 42, 1f))
-        root.addView(zoomRow)
+        proPanel.addView(zoomRow)
 
         val exposureRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         exposureValue = smallLabel("曝光 0")
@@ -162,10 +184,11 @@ class MainActivity : ComponentActivity() {
             })
         }
         exposureRow.addView(exposureSeek, LinearLayout.LayoutParams(0, 42, 1f))
-        root.addView(exposureRow)
+        proPanel.addView(exposureRow)
+        root.addView(proPanel)
 
         val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        bottom.addView(makeButton("拍照") { takePhoto() }, LinearLayout.LayoutParams(0, 54, 1f))
+        bottom.addView(makeButton("●   拍  照") { takePhoto() }, LinearLayout.LayoutParams(-1, 62))
         root.addView(bottom)
         setContentView(root)
     }
@@ -177,10 +200,20 @@ class MainActivity : ComponentActivity() {
     private fun makeButton(label: String, action: (View) -> Unit): Button =
         Button(this).apply {
             text = label
-            textSize = 11f
-            setPadding(2, 0, 2, 0)
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(0xFFF2F6FF.toInt())
+            setPadding(8, 0, 8, 0)
+            background = rounded(0xFF24334A.toInt(), 16)
+            stateListAnimator = null
             setOnClickListener(action)
         }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius * resources.displayMetrics.density
+        setStroke((1 * resources.displayMetrics.density).toInt().coerceAtLeast(1), 0xFF34445D.toInt())
+    }
 
     private fun smallLabel(value: String) = TextView(this).apply {
         text = value
