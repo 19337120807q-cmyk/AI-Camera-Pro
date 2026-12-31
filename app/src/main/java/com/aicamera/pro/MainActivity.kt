@@ -27,6 +27,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
+import androidx.camera.camera2.interop.Camera2Interop
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.os.SystemClock
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
@@ -66,6 +71,10 @@ class MainActivity : ComponentActivity() {
     private var exposureMax = 0
     private var currentZoomMin = 1f
     private var currentZoomMax = 1f
+    private var lastAutoExposureUpdate = 0L
+    private var currentAutoEv = 0
+    private var latestMeanLuma = -1
+    private var lastTelemetryUpdate = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
@@ -325,13 +334,47 @@ class MainActivity : ComponentActivity() {
             try {
                 val provider = providerFuture.get()
                 val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-                val preview = Preview.Builder().build().also {
+                val previewBuilder = Preview.Builder()
+                Camera2Interop.Extender(previewBuilder)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                    .setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
+                        override fun onCaptureCompleted(
+                            session: CameraCaptureSession,
+                            request: CaptureRequest,
+                            result: android.hardware.camera2.TotalCaptureResult
+                        ) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastTelemetryUpdate < 500L) return
+                            lastTelemetryUpdate = now
+                            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
+                            val exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                            val ae = result.get(CaptureResult.CONTROL_AE_STATE)
+                            val af = result.get(CaptureResult.CONTROL_AF_STATE)
+                            val awb = result.get(CaptureResult.CONTROL_AWB_STATE)
+                            runOnUiThread {
+                                if (::telemetry.isInitialized) {
+                                    val shutter = exposureNs?.let { ns ->
+                                        val seconds = ns / 1_000_000_000.0
+                                        if (seconds > 0) "1/${(1.0 / seconds).roundToInt().coerceAtLeast(1)}s" else "—"
+                                    } ?: "—"
+                                    telemetry.text = "AI 曝光补偿：${if (currentAutoEv > 0) "+" else ""}$currentAutoEv EV · 亮度 ${if (latestMeanLuma >= 0) latestMeanLuma else "分析中"}\nISO ${iso ?: "—"} · 快门 $shutter\nAE ${ae ?: "—"} · AF ${af ?: "—"} · AWB ${awb ?: "—"}"
+                                }
+                            }
+                        }
+                    })
+                val preview = previewBuilder.build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
-                imageCapture = ImageCapture.Builder()
+                val captureBuilder = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setFlashMode(if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
-                    .build()
+                Camera2Interop.Extender(captureBuilder)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                imageCapture = captureBuilder.build()
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
@@ -362,6 +405,51 @@ class MainActivity : ComponentActivity() {
         if (mediaImage == null) {
             proxy.close()
             return
+        }
+        // Sample the Y plane to estimate preview brightness for closed-loop exposure compensation.
+        try {
+            val plane = proxy.planes[0]
+            val buffer = plane.buffer
+            val rowStride = plane.rowStride
+            val pixelStride = plane.pixelStride
+            val width = proxy.width
+            val height = proxy.height
+            var sum = 0L
+            var count = 0
+            val stepX = (width / 48).coerceAtLeast(1)
+            val stepY = (height / 48).coerceAtLeast(1)
+            var y = 0
+            while (y < height) {
+                var x = 0
+                while (x < width) {
+                    val index = y * rowStride + x * pixelStride
+                    if (index < buffer.limit()) {
+                        sum += buffer.get(index).toInt() and 0xFF
+                        count++
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count > 0) {
+                val mean = (sum / count).toInt()
+                latestMeanLuma = mean
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastAutoExposureUpdate > 1200L && camera != null && exposureMax > exposureMin) {
+                    val next = when {
+                        mean < 72 -> (currentAutoEv + 1).coerceAtMost(exposureMax)
+                        mean > 182 -> (currentAutoEv - 1).coerceAtLeast(exposureMin)
+                        else -> currentAutoEv
+                    }
+                    if (next != currentAutoEv) {
+                        currentAutoEv = next
+                        lastAutoExposureUpdate = now
+                        camera?.cameraControl?.setExposureCompensationIndex(next)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Some camera implementations expose non-standard image plane layouts.
         }
         val input = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
         labeler.process(input)
